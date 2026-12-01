@@ -10,3 +10,10 @@ backend/**/TestResults/
 # frontend build output and dependencies
 frontend/node_modules/
 frontend/dist/
+
+# Terraform local state and provider binaries
+infra/terraform/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example

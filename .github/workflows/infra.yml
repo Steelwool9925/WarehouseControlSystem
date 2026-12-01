@@ -28,6 +28,50 @@ permissions:
   contents: read
 
 jobs:
+  terraform:
+    name: Terraform
+    runs-on: ubuntu-latest
+    # This job never touches GHCR or any cloud credential — it only proves the configuration
+    # is well-formed (fmt, init, validate) and scans it statically (tfsec, checkov). No real
+    # `terraform apply` happens here or anywhere in this repo.
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: infra/terraform
+    steps:
+      - uses: actions/checkout@v4
+
+      # Same official-vendor-download approach as kind/helm above, pinned to the version
+      # verified locally against this exact configuration.
+      - name: Install Terraform
+        run: |
+          curl -fsSL https://releases.hashicorp.com/terraform/1.13.4/terraform_1.13.4_linux_amd64.zip -o /tmp/terraform.zip
+          unzip -o /tmp/terraform.zip -d /tmp
+          sudo mv /tmp/terraform /usr/local/bin/terraform
+          terraform version
+
+      - name: terraform fmt
+        run: terraform fmt -check -recursive
+
+      - name: terraform init
+        run: terraform init -backend=false -input=false
+
+      - name: terraform validate
+        run: terraform validate
+
+      - name: tfsec
+        uses: aquasecurity/tfsec-action@v1.0.3
+        with:
+          working_directory: infra/terraform
+
+      - name: checkov
+        uses: bridgecrewio/checkov-action@v12.3150.0
+        with:
+          directory: infra/terraform
+          framework: terraform
+          output_format: cli
+
   helm:
     name: Helm (kind)
     runs-on: ubuntu-latest
