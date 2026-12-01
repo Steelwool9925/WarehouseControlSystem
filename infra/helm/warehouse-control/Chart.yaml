@@ -1,0 +1,9 @@
+apiVersion: v2
+name: warehouse-control
+description: The warehouse control room — API and UI — as a Kubernetes workload.
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+home: https://github.com/Steelwool9925/WarehouseControlSystem
+sources:
+  - https://github.com/Steelwool9925/WarehouseControlSystem

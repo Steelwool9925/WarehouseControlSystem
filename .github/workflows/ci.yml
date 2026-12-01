@@ -196,6 +196,22 @@ jobs:
           cache-from: type=gha,scope=web
           cache-to: type=gha,mode=max,scope=web
 
+  # Proves the Helm chart against the exact images this run just built, in an ephemeral kind
+  # cluster. A separate workflow file rather than a job here because job outputs don't cross
+  # workflow files via needs: — this calls infra.yml as a reusable workflow instead, handing it
+  # the two digests images just produced. No extra if: needed: GitHub Actions already skips a
+  # job that needs a skipped job, the same way deploy-gate already relies on below for images.
+  infra:
+    name: Infra (Helm)
+    needs: images
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/infra.yml
+    with:
+      api-digest: ${{ needs.images.outputs.api-digest }}
+      web-digest: ${{ needs.images.outputs.web-digest }}
+
   # Translates "is a deploy secret configured" into a plain job output. Secrets are not
   # available in `if:` conditionals (the secrets context isn't in scope there), so a job that
   # wants to gate on one has to read it inside a step first.

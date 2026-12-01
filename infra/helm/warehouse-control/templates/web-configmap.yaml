@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "warehouse-control.web.fullname" . }}
+  labels:
+    {{- include "warehouse-control.web.labels" . | nindent 4 }}
+data:
+  # Consumed by docker-entrypoint.sh / nginx.conf inside the image (see frontend/Dockerfile).
+  # The image's own ENV defaults assume a service literally named "api", which only matches by
+  # coincidence outside this chart — in-cluster the API's real name is the templated one below,
+  # so it has to be set explicitly rather than relying on the image default.
+  API_UPSTREAM: http://{{ include "warehouse-control.api.fullname" . }}:8080
+  # Empty means same-origin: the browser only ever talks to the UI's own origin and nginx
+  # proxies /api/ to the service above. Matches compose.yaml's choice exactly.
+  API_BASE_URL: {{ .Values.web.apiBaseUrl | quote }}

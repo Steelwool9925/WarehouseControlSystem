@@ -1,0 +1,107 @@
+name: Infra
+
+# Called by ci.yml's images job (which supplies the two digests it just pushed) and runnable
+# standalone for an ad-hoc check against any already-pushed digest pair.
+on:
+  workflow_call:
+    inputs:
+      api-digest:
+        required: true
+        type: string
+      web-digest:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      api-digest:
+        required: true
+        type: string
+      web-digest:
+        required: true
+        type: string
+
+concurrency:
+  group: infra-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  helm:
+    name: Helm (kind)
+    runs-on: ubuntu-latest
+    # packages: read is for the docker pull below — the images were already built and pushed by
+    # the caller; this job only needs to fetch them back out by digest.
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+
+      # Installed via each vendor's own stable download URL rather than a third-party
+      # setup-helm/kind-action GitHub Action — avoids repeating the wrong-tag-format guessing
+      # that cost two extra commits pinning trivy-action in ci.yml.
+      - name: Install kind and helm
+        run: |
+          curl -fsSL -o /usr/local/bin/kind https://kind.sigs.k8s.io/dl/v0.33.0/kind-linux-amd64
+          chmod +x /usr/local/bin/kind
+          curl -fsSL https://get.helm.sh/helm-v4.3.2-linux-amd64.tar.gz -o /tmp/helm.tar.gz
+          tar -xzf /tmp/helm.tar.gz -C /tmp
+          sudo mv /tmp/linux-amd64/helm /usr/local/bin/helm
+          kind version
+          helm version
+
+      - name: Lint and render the chart
+        run: |
+          helm lint infra/helm/warehouse-control -f infra/helm/warehouse-control/ci/kind-values.yaml
+          helm template warehouse-control infra/helm/warehouse-control \
+            -f infra/helm/warehouse-control/ci/kind-values.yaml \
+            --set api.image.digest=${{ inputs.api-digest }} \
+            --set web.image.digest=${{ inputs.web-digest }}
+
+      - name: Create kind cluster
+        run: kind create cluster --config infra/kind/cluster.yaml
+
+      # GHCR image paths must be lowercase; the GitHub org/user that owns this repo is not.
+      - name: Resolve lowercase image namespace
+        id: namespace
+        run: echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull images by digest and load into kind
+        run: |
+          API_REF="ghcr.io/${{ steps.namespace.outputs.owner }}/warehouse-control-api@${{ inputs.api-digest }}"
+          WEB_REF="ghcr.io/${{ steps.namespace.outputs.owner }}/warehouse-control-web@${{ inputs.web-digest }}"
+          docker pull "$API_REF"
+          docker pull "$WEB_REF"
+          kind load docker-image "$API_REF" "$WEB_REF" --name warehouse-control
+
+      - name: Helm install
+        run: |
+          helm install warehouse-control infra/helm/warehouse-control \
+            --namespace warehouse-control --create-namespace \
+            -f infra/helm/warehouse-control/ci/kind-values.yaml \
+            --set api.image.digest=${{ inputs.api-digest }} \
+            --set web.image.digest=${{ inputs.web-digest }} \
+            --wait --timeout 3m
+
+      - name: Helm test (direct API smoke test)
+        run: helm test warehouse-control --namespace warehouse-control --logs
+
+      # The smoke test above hits the API directly; this proves the actual browser-facing path,
+      # nginx proxying /api/ through to the API service, the same way a real client would see it.
+      - name: Request through the web service's nginx proxy
+        run: |
+          kubectl run web-smoke --rm -i --restart=Never --image=curlimages/curl:8.11.1 \
+            --namespace warehouse-control --command -- sh -c \
+            'curl -sf http://warehouse-control-web:8080/api/kpis'
+
+      - name: Pod state on failure
+        if: always()
+        run: kubectl get pods -n warehouse-control -o wide

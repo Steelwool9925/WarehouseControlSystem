@@ -1,0 +1,73 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "warehouse-control.api.fullname" . }}
+  labels:
+    {{- include "warehouse-control.api.labels" . | nindent 4 }}
+spec:
+  # Fixed at exactly one, not a values.yaml field: WarehouseState is an in-memory singleton
+  # ticked forward by the simulation, so a second replica would run its own independent
+  # simulation and the two pods would serve answers that disagree with each other. Scaling this
+  # is a backend code change (shared or externalized state), not a chart change.
+  replicas: 1
+  # The in-memory state means an old and a new pod can never coexist correctly — a rolling
+  # update would briefly serve traffic from two divergent simulations. Recreate accepts a short
+  # gap in service instead of a short period of disagreement.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "warehouse-control.api.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "warehouse-control.api.selectorLabels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: api
+          image: {{ include "warehouse-control.image" .Values.api.image }}
+          imagePullPolicy: {{ .Values.api.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          # The chiselled runtime image has no shell to invoke a command probe with, so both
+          # probes go over HTTP against the routes the API exposes for exactly this purpose.
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: {{ .Values.api.probes.liveness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.api.probes.liveness.periodSeconds }}
+            timeoutSeconds: {{ .Values.api.probes.liveness.timeoutSeconds }}
+            failureThreshold: {{ .Values.api.probes.liveness.failureThreshold }}
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: {{ .Values.api.probes.readiness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.api.probes.readiness.periodSeconds }}
+            timeoutSeconds: {{ .Values.api.probes.readiness.timeoutSeconds }}
+            failureThreshold: {{ .Values.api.probes.readiness.failureThreshold }}
+          resources:
+            {{- toYaml .Values.api.resources | nindent 12 }}
+          volumeMounts:
+            # ASP.NET Core writes temporary files (e.g. data-protection key material) under
+            # /tmp; with a read-only root filesystem that needs its own writable mount rather
+            # than relying on the container's root layer.
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
