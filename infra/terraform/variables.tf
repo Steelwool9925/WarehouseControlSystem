@@ -80,6 +80,17 @@ variable "log_retention_days" {
   }
 }
 
+variable "aks_api_server_authorized_ip_ranges" {
+  description = "CIDR ranges allowed to reach the AKS API server. The default is a placeholder private range, not a real allowlist — see terraform.tfvars.example and README.md; a real deployment overrides this with its own office/VPN ranges."
+  type        = list(string)
+  default     = ["10.0.0.0/8"]
+
+  validation {
+    condition     = length(var.aks_api_server_authorized_ip_ranges) > 0
+    error_message = "aks_api_server_authorized_ip_ranges must not be empty — the API server must be reachable from somewhere."
+  }
+}
+
 variable "acr_sku" {
   description = "Azure Container Registry SKU."
   type        = string
