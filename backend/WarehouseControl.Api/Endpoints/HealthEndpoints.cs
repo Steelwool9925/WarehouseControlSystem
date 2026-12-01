@@ -12,18 +12,24 @@ namespace WarehouseControl.Api.Endpoints;
 /// </summary>
 public static class HealthEndpoints
 {
+    /// <summary>The liveness route, shared with everything that has to call or exclude it.</summary>
+    public const string LivenessRoute = "/healthz";
+
+    /// <summary>The readiness route.</summary>
+    public const string ReadinessRoute = "/readyz";
+
     public static IEndpointRouteBuilder MapHealthEndpoints(this IEndpointRouteBuilder app)
     {
         // Liveness: the process is running and the HTTP pipeline can answer. Nothing more — any
         // dependency check here would turn a transient downstream problem into a restart loop.
-        app.MapGet("/healthz", () => Results.Ok(new { status = "healthy" }))
+        app.MapGet(LivenessRoute, () => Results.Ok(new { status = "healthy" }))
             .WithName("Liveness")
             .ExcludeFromDescription();
 
         // Readiness: this instance can serve *correct* answers. That needs the in-memory state
         // seeded and the simulation actually advancing, since the API would otherwise serve a
         // frozen snapshot of the warehouse with a cheerful 200.
-        app.MapGet("/readyz", (WarehouseState state, SimulationHeartbeat heartbeat) =>
+        app.MapGet(ReadinessRoute, (WarehouseState state, SimulationHeartbeat heartbeat) =>
         {
             var seeded = !state.Robots.IsEmpty && !state.Inventory.IsEmpty;
             var simulationFresh = heartbeat.IsFresh;

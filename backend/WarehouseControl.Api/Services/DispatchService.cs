@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using WarehouseControl.Api.Domain;
+using WarehouseControl.Api.Observability;
 using WarehouseControl.Api.State;
 
 namespace WarehouseControl.Api.Services;
@@ -6,7 +8,10 @@ namespace WarehouseControl.Api.Services;
 /// <summary>
 /// Turns orders into pick tasks and assigns pending tasks to the nearest eligible robot.
 /// </summary>
-public sealed class DispatchService(WarehouseState state)
+public sealed class DispatchService(
+    WarehouseState state,
+    WarehouseMetrics metrics,
+    ILogger<DispatchService> logger)
 {
     /// <summary>
     /// Robots below this battery percent are never assigned a new task, and route home to
@@ -30,24 +35,33 @@ public sealed class DispatchService(WarehouseState state)
     /// </summary>
     public CreateOrderResult CreateOrder(string? customerReference, IReadOnlyList<string>? skus)
     {
+        // A child of whichever request span is in flight, so a trace shows order acceptance as
+        // its own named step carrying the order id, rather than as an opaque stretch of handler
+        // time. Null — and free — when nothing is listening for traces.
+        using var activity = WarehouseTelemetry.Source.StartActivity(
+            WarehouseTelemetry.CreateOrderActivity);
+
         // skus arrives from JSON request binding, where a missing or explicit-null "skus"
         // property deserializes to a null list, not an empty one — a client's malformed
         // request must produce a clean 400 here, not an unhandled NullReferenceException.
         if (skus is null || skus.Count == 0)
         {
-            return CreateOrderResult.Failure("An order needs at least one SKU.");
+            return Reject(
+                activity, WarehouseMetrics.ReasonNoSkus, "An order needs at least one SKU.");
         }
 
         foreach (var sku in skus)
         {
             if (string.IsNullOrWhiteSpace(sku))
             {
-                return CreateOrderResult.Failure("SKUs cannot be null or blank.");
+                return Reject(
+                    activity, WarehouseMetrics.ReasonBlankSku, "SKUs cannot be null or blank.");
             }
 
             if (!state.Inventory.ContainsKey(sku))
             {
-                return CreateOrderResult.Failure($"Unknown SKU: '{sku}'.");
+                return Reject(
+                    activity, WarehouseMetrics.ReasonUnknownSku, $"Unknown SKU: '{sku}'.");
             }
         }
 
@@ -77,7 +91,34 @@ public sealed class DispatchService(WarehouseState state)
             state.Tasks[task.Id] = task;
         }
 
+        metrics.RecordOrderCreated();
+        activity?.SetTag("warehouse.order.id", order.Id);
+        activity?.SetTag("warehouse.order.line_items", skus.Count);
+
+        // Structured parameters, not an interpolated sentence: the log pipeline keeps OrderId
+        // and LineItems as queryable fields, and the record carries the current trace id, which
+        // is what makes a trace in Tempo one click from its own log lines in Loki.
+        logger.LogInformation(
+            "Order {OrderId} accepted for {CustomerReference} with {LineItems} line item(s)",
+            order.Id,
+            customerReference ?? "(none)",
+            skus.Count);
+
         return CreateOrderResult.Success(order);
+    }
+
+    /// <summary>
+    /// Records a refused order on every signal at once — the rejection counter by reason, an
+    /// error status on the span, and a log line — then returns the failure the caller turns into
+    /// a 400. One place, so a new validation rule cannot be added with the counter forgotten.
+    /// </summary>
+    private CreateOrderResult Reject(Activity? activity, string reason, string message)
+    {
+        metrics.RecordOrderRejected(reason);
+        activity?.SetStatus(ActivityStatusCode.Error, message);
+        logger.LogInformation("Order rejected ({Reason}): {Message}", reason, message);
+
+        return CreateOrderResult.Failure(message);
     }
 
     /// <summary>
@@ -102,6 +143,14 @@ public sealed class DispatchService(WarehouseState state)
                 return 0;
             }
 
+            // Started only once there is work to place. The simulation calls this every second
+            // forever, so an unconditional span would bury the interesting traces under
+            // thousands of identical empty ones; this way the trace list reads as a record of
+            // dispatch decisions. From the POST /api/dispatch/run endpoint it lands as a child
+            // of that request instead of as a root span.
+            using var activity = WarehouseTelemetry.Source.StartActivity(
+                WarehouseTelemetry.DispatchCycleActivity);
+
             // Secondary sort key (task Id) matters once an order has enough line items that
             // List<T>.Sort's introsort stops being stable (its insertion-sort fallback only
             // holds for small partitions) — every task from one CreateOrder call shares the
@@ -119,6 +168,11 @@ public sealed class DispatchService(WarehouseState state)
                 var best = FindNearestEligibleRobot(task);
                 if (best is null)
                 {
+                    // Counted, because this is the state worth alerting on: work is waiting and
+                    // the fleet cannot take it — every robot busy, or below the low-battery
+                    // threshold. Nothing else about it is observable from outside, since the
+                    // task simply stays Pending and no other counter moves.
+                    metrics.RecordUnassignableTask();
                     continue;
                 }
 
@@ -132,12 +186,24 @@ public sealed class DispatchService(WarehouseState state)
                 best.Status = RobotStatus.MovingToPick;
                 best.CurrentTaskId = task.Id;
                 assignedCount++;
+                metrics.RecordAssignment(best.Name);
 
                 if (state.Orders.TryGetValue(task.OrderId, out var order) &&
                     order.Status == OrderStatus.Pending)
                 {
                     order.Status = OrderStatus.InProgress;
                 }
+            }
+
+            activity?.SetTag("warehouse.dispatch.pending_tasks", pendingTasks.Count);
+            activity?.SetTag("warehouse.dispatch.assignments", assignedCount);
+
+            if (assignedCount > 0)
+            {
+                logger.LogInformation(
+                    "Dispatch assigned {Assigned} of {Pending} pending pick task(s)",
+                    assignedCount,
+                    pendingTasks.Count);
             }
 
             return assignedCount;

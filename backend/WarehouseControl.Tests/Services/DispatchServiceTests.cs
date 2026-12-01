@@ -1,6 +1,7 @@
 using WarehouseControl.Api.Domain;
 using WarehouseControl.Api.Services;
 using WarehouseControl.Api.State;
+using WarehouseControl.Tests.Support;
 
 namespace WarehouseControl.Tests.Services;
 
@@ -10,7 +11,7 @@ public class DispatchServiceTests
     {
         var state = new WarehouseState();
         state.Seed();
-        return (state, new DispatchService(state));
+        return (state, TestServices.Dispatch(state));
     }
 
     [Fact]
@@ -82,7 +83,7 @@ public class DispatchServiceTests
         state.Robots[near.Id] = near;
         state.Robots[far.Id] = far;
         var task = MakeTask(state, new GridPosition(2, 1));
-        var dispatch = new DispatchService(state);
+        var dispatch = TestServices.Dispatch(state);
 
         var assigned = dispatch.RunDispatchCycle();
 
@@ -102,7 +103,7 @@ public class DispatchServiceTests
         state.Robots[lowBattery.Id] = lowBattery;
         state.Robots[healthy.Id] = healthy;
         var task = MakeTask(state, new GridPosition(2, 1));
-        var dispatch = new DispatchService(state);
+        var dispatch = TestServices.Dispatch(state);
 
         dispatch.RunDispatchCycle();
 
@@ -118,7 +119,7 @@ public class DispatchServiceTests
         state.Robots[a.Id] = a;
         state.Robots[b.Id] = b;
         var task = MakeTask(state, new GridPosition(3, 3));
-        var dispatch = new DispatchService(state);
+        var dispatch = TestServices.Dispatch(state);
         var expectedWinner = a.Id.CompareTo(b.Id) < 0 ? a.Id : b.Id;
 
         dispatch.RunDispatchCycle();
@@ -134,7 +135,7 @@ public class DispatchServiceTests
         state.Robots[robot.Id] = robot;
         var task1 = MakeTask(state, new GridPosition(1, 0));
         var task2 = MakeTask(state, new GridPosition(0, 1));
-        var dispatch = new DispatchService(state);
+        var dispatch = TestServices.Dispatch(state);
 
         var assigned = dispatch.RunDispatchCycle();
 
@@ -185,7 +186,7 @@ public class DispatchServiceTests
             MakeTask(state, new GridPosition(i % WarehouseState.GridSize, i % WarehouseState.GridSize));
         }
 
-        return (state, new DispatchService(state));
+        return (state, TestServices.Dispatch(state));
     }
 
     private static Robot MakeRobot(GridPosition position) => new()

@@ -29,10 +29,10 @@ public class FleetSimulationServiceTests
             Position = new GridPosition(2, 0),
             Quantity = 5,
         };
-        var dispatch = new DispatchService(state);
+        var dispatch = TestServices.Dispatch(state);
         var clock = new FakeTimeProvider();
         var heartbeat = new SimulationHeartbeat(clock);
-        var sim = new FleetSimulationService(state, dispatch, heartbeat);
+        var sim = TestServices.Simulation(state, dispatch, heartbeat);
 
         var orderResult = dispatch.CreateOrder("cust-1", ["SKU-X"]);
         Assert.True(orderResult.IsSuccess);
@@ -96,8 +96,8 @@ public class FleetSimulationServiceTests
             Position = new GridPosition(2, 0),
             Quantity = 5,
         };
-        var dispatch = new DispatchService(state);
-        var sim = new FleetSimulationService(
+        var dispatch = TestServices.Dispatch(state);
+        var sim = TestServices.Simulation(
             state, dispatch, new SimulationHeartbeat(new FakeTimeProvider()));
         dispatch.CreateOrder("cust-1", ["SKU-X"]);
         var task = Assert.Single(state.Tasks.Values);
@@ -127,8 +127,8 @@ public class FleetSimulationServiceTests
     {
         var state = new WarehouseState();
         state.Seed();
-        var dispatch = new DispatchService(state);
-        var sim = new FleetSimulationService(
+        var dispatch = TestServices.Dispatch(state);
+        var sim = TestServices.Simulation(
             state, dispatch, new SimulationHeartbeat(new FakeTimeProvider()));
 
         sim.Tick();

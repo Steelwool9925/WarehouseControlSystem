@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using WarehouseControl.Api.Diagnostics;
 using WarehouseControl.Api.Endpoints;
+using WarehouseControl.Api.Observability;
 using WarehouseControl.Api.Services;
 using WarehouseControl.Api.State;
 
@@ -30,6 +31,11 @@ builder.Services.AddSingleton<WarehouseState>();
 builder.Services.AddSingleton<SimulationHeartbeat>();
 builder.Services.AddSingleton<DispatchService>();
 builder.Services.AddHostedService<FleetSimulationService>();
+
+// Domain instruments always; OTLP export only where an endpoint says where to send it. The
+// instruments are recorded by the services registered above, so this has to come before the
+// first of them is resolved — which the hosted service does at startup.
+builder.AddWarehouseObservability();
 
 builder.Services.ConfigureHttpJsonOptions(options =>
 {

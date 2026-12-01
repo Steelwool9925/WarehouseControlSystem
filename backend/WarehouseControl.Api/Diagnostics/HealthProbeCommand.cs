@@ -1,3 +1,5 @@
+using WarehouseControl.Api.Endpoints;
+
 namespace WarehouseControl.Api.Diagnostics;
 
 /// <summary>
@@ -46,7 +48,7 @@ public static class HealthProbeCommand
     /// </remarks>
     public static async Task<int> RunAsync(IConfiguration configuration)
     {
-        var url = $"{ResolveBaseAddress(configuration)}/healthz";
+        var url = $"{ResolveBaseAddress(configuration)}{HealthEndpoints.LivenessRoute}";
 
         try
         {
