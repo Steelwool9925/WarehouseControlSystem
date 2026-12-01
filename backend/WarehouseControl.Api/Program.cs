@@ -1,7 +1,18 @@
 using System.Text.Json.Serialization;
+using WarehouseControl.Api.Diagnostics;
 using WarehouseControl.Api.Endpoints;
 using WarehouseControl.Api.Services;
 using WarehouseControl.Api.State;
+
+// Docker's HEALTHCHECK re-invokes this same executable rather than calling a shell or an HTTP
+// client, because the runtime image is chiselled and deliberately contains neither. Checked
+// before the host builder exists: --healthcheck is a mode switch, not configuration, and the
+// command-line configuration provider rejects a valueless flag.
+if (HealthProbeCommand.IsRequestedBy(args))
+{
+    return await HealthProbeCommand.RunAsync(
+        new ConfigurationBuilder().AddEnvironmentVariables().Build());
+}
 
 const string FrontendCorsPolicy = "Frontend";
 
@@ -69,6 +80,8 @@ app.MapDispatchEndpoints();
 app.MapKpiEndpoints();
 
 app.Run();
+
+return 0;
 
 // Exposes the generated Program class to WebApplicationFactory<Program> in the test project.
 public partial class Program;

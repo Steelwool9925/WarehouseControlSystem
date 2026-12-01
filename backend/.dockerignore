@@ -1,0 +1,22 @@
+# Everything here is either rebuilt inside the image or has no business in a build context.
+# Keeping it out makes the context small (so builds start fast) and, more importantly, makes
+# sure a stale local `bin/` can never be copied over freshly compiled output.
+
+**/bin/
+**/obj/
+**/TestResults/
+
+# Tests are not published into the runtime image; CI runs them in its own job, where failures
+# are visible as test results rather than as a failed image build.
+WarehouseControl.Tests/
+
+**/.vs/
+**/.vscode/
+**/*.user
+**/*.suo
+
+.git/
+.gitignore
+Dockerfile*
+.dockerignore
+**/*.md
