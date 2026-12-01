@@ -75,21 +75,29 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # `docker pull` by digest gets the exact scanned/pushed bytes, which is the provenance
+      # guarantee this job exists to prove. But `docker save` of a digest-only pull has no
+      # RepoTags, so `kind load docker-image <ref>@sha256:...` lands the image in containerd
+      # unnamed and the kubelet's `pullPolicy: Never` reference never resolves against it
+      # (ErrImageNeverPull). Tagging the pulled image locally before loading gives kind
+      # something nameable; the digest pull above is still what pins the bytes.
       - name: Pull images by digest and load into kind
         run: |
           API_REF="ghcr.io/${{ steps.namespace.outputs.owner }}/warehouse-control-api@${{ inputs.api-digest }}"
           WEB_REF="ghcr.io/${{ steps.namespace.outputs.owner }}/warehouse-control-web@${{ inputs.web-digest }}"
           docker pull "$API_REF"
           docker pull "$WEB_REF"
-          kind load docker-image "$API_REF" "$WEB_REF" --name warehouse-control
+          docker tag "$API_REF" warehouse-control-api:ci-local
+          docker tag "$WEB_REF" warehouse-control-web:ci-local
+          kind load docker-image warehouse-control-api:ci-local warehouse-control-web:ci-local --name warehouse-control
 
       - name: Helm install
         run: |
           helm install warehouse-control infra/helm/warehouse-control \
             --namespace warehouse-control --create-namespace \
             -f infra/helm/warehouse-control/ci/kind-values.yaml \
-            --set api.image.digest=${{ inputs.api-digest }} \
-            --set web.image.digest=${{ inputs.web-digest }} \
+            --set api.image.repository=warehouse-control-api --set api.image.tag=ci-local \
+            --set web.image.repository=warehouse-control-web --set web.image.tag=ci-local \
             --wait --timeout 3m
 
       - name: Helm test (direct API smoke test)
