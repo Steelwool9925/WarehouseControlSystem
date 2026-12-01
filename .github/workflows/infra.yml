@@ -64,8 +64,10 @@ jobs:
         uses: aquasecurity/tfsec-action@v1.0.3
         with:
           working_directory: infra/terraform
+          github_token: ${{ github.token }}
 
       - name: checkov
+        if: always()
         uses: bridgecrewio/checkov-action@v12.3150.0
         with:
           directory: infra/terraform
