@@ -130,7 +130,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=api
 
       - name: Scan API image
-        uses: aquasecurity/trivy-action@0.33.1
+        uses: aquasecurity/trivy-action@v0.33.1
         with:
           image-ref: local/warehouse-control-api:scan
           severity: CRITICAL,HIGH
@@ -175,7 +175,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=web
 
       - name: Scan web image
-        uses: aquasecurity/trivy-action@0.33.1
+        uses: aquasecurity/trivy-action@v0.33.1
         with:
           image-ref: local/warehouse-control-web:scan
           severity: CRITICAL,HIGH
