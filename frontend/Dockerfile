@@ -50,6 +50,11 @@ ENV API_BASE_URL=""
 
 USER root
 
+# The base image's digest is pinned above and Alpine hasn't re-published that tag since, but
+# Alpine's package repo for the same release branch keeps shipping security patches on its own
+# schedule. Upgrading here picks those up at build time without waiting on a new base image.
+RUN apk --no-cache upgrade
+
 COPY nginx.conf /etc/nginx/templates/default.conf.template
 COPY docker-entrypoint.sh /docker-entrypoint.d/40-runtime-config.sh
 
