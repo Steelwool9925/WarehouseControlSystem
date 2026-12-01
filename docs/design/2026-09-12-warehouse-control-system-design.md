@@ -23,16 +23,11 @@ WarehouseControlSystem/
 │   └── WarehouseControl.Tests/      # xUnit
 ├── frontend/
 │   └── (Vite React app)
-├── docs/superpowers/specs/          # this document
-├── roadmap.md                       # feature checklist, grouped & ordered
+├── docs/design/                     # this document
+├── infra/                           # containers, CI, Helm, Terraform
 ├── README.md
 └── .gitignore
 ```
-
-Note: this project currently lives nested inside `Project1/` because the
-session's sandbox root could not be renamed live; the user will rename/
-flatten `Project1` → `WarehouseControlSystem` after the session ends. All
-paths inside the project are relative, so this move is safe.
 
 ## Backend architecture (.NET 10, ASP.NET Core minimal API)
 
@@ -158,4 +153,4 @@ file provides example requests for every endpoint for manual testing.
 
 ## Roadmap
 
-See `roadmap.md` for the ordered, checkable feature list.
+All items above shipped across PRs #1–#7; see `CHANGELOG.md` for what each one added.
