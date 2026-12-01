@@ -1,6 +1,7 @@
 using WarehouseControl.Api.Domain;
 using WarehouseControl.Api.Services;
 using WarehouseControl.Api.State;
+using WarehouseControl.Tests.Support;
 
 namespace WarehouseControl.Tests.Services;
 
@@ -29,7 +30,9 @@ public class FleetSimulationServiceTests
             Quantity = 5,
         };
         var dispatch = new DispatchService(state);
-        var sim = new FleetSimulationService(state, dispatch);
+        var clock = new FakeTimeProvider();
+        var heartbeat = new SimulationHeartbeat(clock);
+        var sim = new FleetSimulationService(state, dispatch, heartbeat);
 
         var orderResult = dispatch.CreateOrder("cust-1", ["SKU-X"]);
         Assert.True(orderResult.IsSuccess);
@@ -62,6 +65,12 @@ public class FleetSimulationServiceTests
 
         Assert.Equal(RobotStatus.Idle, robot.Status);
         Assert.Equal(robot.HomeStation, robot.Position);
+
+        // Every completed tick stamps the heartbeat that readiness reads. Asserting it here,
+        // on the cycle that already exercises the whole of Tick(), means instrumentation
+        // cannot silently stop being called without a test going red.
+        Assert.NotNull(heartbeat.LastTick);
+        Assert.True(heartbeat.IsFresh);
     }
 
     [Fact]
@@ -88,7 +97,8 @@ public class FleetSimulationServiceTests
             Quantity = 5,
         };
         var dispatch = new DispatchService(state);
-        var sim = new FleetSimulationService(state, dispatch);
+        var sim = new FleetSimulationService(
+            state, dispatch, new SimulationHeartbeat(new FakeTimeProvider()));
         dispatch.CreateOrder("cust-1", ["SKU-X"]);
         var task = Assert.Single(state.Tasks.Values);
 
@@ -118,7 +128,8 @@ public class FleetSimulationServiceTests
         var state = new WarehouseState();
         state.Seed();
         var dispatch = new DispatchService(state);
-        var sim = new FleetSimulationService(state, dispatch);
+        var sim = new FleetSimulationService(
+            state, dispatch, new SimulationHeartbeat(new FakeTimeProvider()));
 
         sim.Tick();
 

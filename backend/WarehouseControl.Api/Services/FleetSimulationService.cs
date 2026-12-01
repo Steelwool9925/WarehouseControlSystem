@@ -7,7 +7,10 @@ namespace WarehouseControl.Api.Services;
 /// Drives the whole simulation: dispatches pending work and advances every in-flight robot one
 /// grid cell, once per second.
 /// </summary>
-public sealed class FleetSimulationService(WarehouseState state, DispatchService dispatchService)
+public sealed class FleetSimulationService(
+    WarehouseState state,
+    DispatchService dispatchService,
+    SimulationHeartbeat heartbeat)
     : BackgroundService
 {
     private const double BatteryDrainPerTick = 2;
@@ -47,6 +50,10 @@ public sealed class FleetSimulationService(WarehouseState state, DispatchService
         }
 
         FulfillCompletedOrders();
+
+        // Stamped last, so the heartbeat only advances on a tick that ran to completion. A tick
+        // that threw leaves the previous timestamp in place and readiness goes stale on schedule.
+        heartbeat.Stamp();
     }
 
     private void StepTowardTask(Robot robot)

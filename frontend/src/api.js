@@ -1,4 +1,4 @@
-const BASE_URL = 'http://localhost:5299'
+import { API_BASE_URL } from './config.js'
 
 /**
  * Shared fetch wrapper: parses JSON and throws an Error carrying the backend's
@@ -6,7 +6,7 @@ const BASE_URL = 'http://localhost:5299'
  * instead of duplicating fetch/error-handling logic.
  */
 async function request(path, options) {
-  const response = await fetch(`${BASE_URL}${path}`, {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
     headers: { 'Content-Type': 'application/json' },
     ...options,
   })
