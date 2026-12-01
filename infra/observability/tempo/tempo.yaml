@@ -1,0 +1,49 @@
+# Tempo — trace storage for the local stack, local blocks on disk.
+#
+# Tempo deliberately has no index beyond trace id and a small set of search tags: traces are
+# found by starting from a metric exemplar, a log line's trace id, or TraceQL over those tags.
+# That is why the correlation wiring in the Grafana datasources matters so much — without a way
+# in from metrics or logs, a trace store is write-only.
+
+# Lets Grafana stream search results as they arrive instead of waiting for the whole query.
+stream_over_http_enabled: true
+
+server:
+  http_listen_port: 3200
+  log_level: warn
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        # gRPC only. The single producer is the collector, which is configured for gRPC on this
+        # hop; accepting HTTP as well would be a second ingress path nothing uses.
+        grpc:
+          endpoint: 0.0.0.0:4317
+
+ingester:
+  # Flush to a searchable block every minute. The default is longer, which is correct for
+  # production throughput and wrong here: a reviewer who places an order and immediately looks
+  # for the trace should find it, not wait out a block cycle.
+  max_block_duration: 1m
+
+compactor:
+  compaction:
+    block_retention: 24h
+
+storage:
+  trace:
+    backend: local
+    wal:
+      path: /var/tempo/wal
+    local:
+      path: /var/tempo/blocks
+
+# The metrics-generator is deliberately off. It would synthesise span metrics and a service
+# graph from trace data — useful, but this API already emits real HTTP metrics from the ASP.NET
+# instrumentation, and deriving a second, slightly different version of the same numbers is how
+# two dashboards end up disagreeing about the request rate.
+
+# Nothing about a local development stack needs reporting upstream.
+usage_report:
+  reporting_enabled: false

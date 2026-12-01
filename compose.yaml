@@ -1,0 +1,248 @@
+# The one command: `docker compose up -d --build`.
+#
+# Seven services — the two halves of the application, a collector, three storage backends and
+# Grafana. The point of running the whole thing locally is that the observability is the same
+# wiring a deployment would use, not a cut-down imitation of it: the API exports OTLP to a
+# collector, the collector fans out to Prometheus, Loki and Tempo, and Grafana comes up with all
+# three datasources and both dashboards already provisioned from files in this repository.
+#
+# Front doors on the host:
+#
+#   http://localhost:8080   the UI (nginx, which also reverse-proxies /api/)
+#   http://localhost:5035   the API directly, for poking at it without the UI in the way
+#   http://localhost:3000   Grafana (anonymous viewer, or admin/admin)
+#   http://localhost:9090   Prometheus
+#   http://localhost:3100   Loki
+#   http://localhost:3200   Tempo
+#   localhost:4317/4318     the collector's OTLP receivers, so an API started with
+#                           `dotnet run` on the host can export into this same stack
+#
+# Images are pinned to patch versions. A floating tag would mean `docker compose up` on two
+# machines, or on two days, is not the same stack — which is exactly the class of difference
+# that is hardest to debug from a dashboard.
+
+name: warehouse-control
+
+services:
+  # -------------------------------------------------------------------------------------------
+  # Application
+  # -------------------------------------------------------------------------------------------
+  api:
+    build:
+      context: backend
+      dockerfile: WarehouseControl.Api/Dockerfile
+    image: warehouse-control-api:local
+    container_name: warehouse-control-api
+    restart: unless-stopped
+    environment:
+      # Not `Development` — that would switch on the developer exception page, and this stack is
+      # meant to behave the way a deployment behaves. Not `Production` either, because that would
+      # label a laptop's telemetry as production data in `deployment.environment.name`. `Local`
+      # is both honest and safe.
+      ASPNETCORE_ENVIRONMENT: Local
+
+      # The browser talks to the UI's origin, and nginx proxies /api/ from there, so this is the
+      # origin the API must trust. Same-origin requests do not need CORS at all; this covers the
+      # case of a reviewer pointing a separately served frontend at this API.
+      Cors__AllowedOrigins__0: http://localhost:8080
+
+      # One endpoint, and the application knows nothing beyond it. Which of the three backends
+      # stores what is a property of the collector's config, not of the code.
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_SERVICE_NAME: warehouse-control-api
+
+      # 5s rather than the 60s default. The simulation ticks every second and a reviewer is
+      # watching a graph while they click, so a minute of invisibility reads as a broken
+      # pipeline. A real deployment would leave this alone.
+      OTEL_METRIC_EXPORT_INTERVAL: "5000"
+    ports:
+      # Published only as a convenience for inspecting the API without the UI. The UI itself
+      # never uses this; it reaches the API over the compose network as `api:8080`.
+      - "5035:8080"
+    depends_on:
+      otel-collector:
+        condition: service_started
+    # No `healthcheck:` block here. The image already carries one — it re-invokes its own
+    # entrypoint in probe mode, because the chiselled runtime base has no shell and no HTTP
+    # client to run a command healthcheck with. Restating it here would only risk the two
+    # definitions drifting apart.
+
+  web:
+    build:
+      context: frontend
+    image: warehouse-control-web:local
+    container_name: warehouse-control-web
+    restart: unless-stopped
+    environment:
+      # Where nginx proxies /api/ to. Service name, not an IP — this is the whole reason the
+      # image is built once and configured at start rather than per environment.
+      API_UPSTREAM: http://api:8080
+      # Empty means same-origin: the browser calls /api/... on the page's own host and nginx
+      # forwards it. The frontend's config chain tests for a string, so an explicit empty value
+      # is a choice rather than an absent one.
+      API_BASE_URL: ""
+    ports:
+      - "8080:8080"
+    depends_on:
+      api:
+        # The API's own healthcheck gates this, so nginx does not start proxying to a process
+        # that has not finished seeding its warehouse state.
+        condition: service_healthy
+    # Also healthchecked by the image itself, against nginx's own /healthz rather than a proxied
+    # route, so a failing API does not report as a failing UI.
+
+  # -------------------------------------------------------------------------------------------
+  # Telemetry pipeline
+  # -------------------------------------------------------------------------------------------
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.145.0
+    container_name: warehouse-control-otel-collector
+    restart: unless-stopped
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./infra/observability/otel-collector/config.yaml:/etc/otelcol-contrib/config.yaml:ro
+    ports:
+      - "4317:4317"   # OTLP gRPC
+      - "4318:4318"   # OTLP HTTP
+      - "13133:13133" # health_check extension
+      # The two Prometheus endpoints. Prometheus reaches these over the compose network and does
+      # not need them published; they are here because "is the metric missing, or is Prometheus
+      # not scraping it?" is answered by reading 8889 directly, and that is the first question
+      # worth asking when a panel is empty.
+      - "8888:8888"   # the collector's own metrics
+      - "8889:8889"   # the application's metrics, re-exposed for scraping
+    depends_on:
+      loki:
+        condition: service_healthy
+      tempo:
+        condition: service_started
+    # No healthcheck. This image is distroless — no shell, no wget, no curl — so there is
+    # nothing inside it to run a command healthcheck with, and inventing one that always passes
+    # would be worse than admitting the gap. The collector does expose a liveness endpoint on
+    # 13133 (see its config), which is what a Kubernetes httpGet probe uses instead.
+
+  prometheus:
+    image: prom/prometheus:v3.7.3
+    container_name: warehouse-control-prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=24h
+      # Exemplars are the metrics-to-traces edge. Without this flag Prometheus parses the trace
+      # ids off the OpenMetrics scrape and then throws them away, and the "jump from a slow p95
+      # bucket to the request that caused it" path dies silently — the graph still looks right.
+      - --enable-feature=exemplar-storage
+      # Lets a config change be reloaded with a POST to /-/reload instead of a restart, which
+      # would otherwise discard the in-memory head block.
+      - --web.enable-lifecycle
+    volumes:
+      - ./infra/observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      # Named volume rather than a bind mount: /prometheus belongs to UID 65534 inside the
+      # image, and a named volume inherits that ownership on first use. A host bind mount would
+      # arrive owned by root and the process, correctly, does not run as root to fix it.
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--spider", "--tries=1", "http://127.0.0.1:9090/-/healthy"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+
+  loki:
+    image: grafana/loki:3.5.9
+    container_name: warehouse-control-loki
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/loki-config.yaml"]
+    volumes:
+      - ./infra/observability/loki/loki-config.yaml:/etc/loki/loki-config.yaml:ro
+      - loki-data:/loki
+    ports:
+      - "3100:3100"
+    healthcheck:
+      # /ready is not /metrics: it reports false until the ingester has joined the ring and will
+      # accept a push. Starting the collector any earlier just means the first logs bounce.
+      test: ["CMD", "wget", "--quiet", "--spider", "--tries=1", "http://127.0.0.1:3100/ready"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 10
+
+  tempo:
+    image: grafana/tempo:2.9.3
+    container_name: warehouse-control-tempo
+    restart: unless-stopped
+    command: ["-config.file=/etc/tempo/tempo.yaml"]
+    volumes:
+      - ./infra/observability/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    ports:
+      - "3200:3200"
+    # No healthcheck, for the same reason as the collector: this image is genuinely distroless
+    # and ships no shell at all. Tempo answers on /ready at 3200, which a Kubernetes probe can
+    # use; Compose cannot, because Compose healthchecks run a command *inside* the container.
+
+  grafana:
+    image: grafana/grafana:12.4.1
+    container_name: warehouse-control-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      # A fixed throwaway credential for a stack that binds to localhost and stores a simulated
+      # warehouse. Anything resembling a real secret here would have to live in the repository
+      # to keep `docker compose up` a single command, which is worse.
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      # Anonymous read-only access, so opening the dashboards costs no login. Editing, and
+      # anything that changes state, still needs the admin account.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_LOG_LEVEL: warn
+    volumes:
+      - ./infra/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      # The dashboards the provider above points at. Read-only on purpose: the files are the
+      # source of truth, and Grafana is configured not to offer UI edits that a reload would
+      # overwrite.
+      - ./infra/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      prometheus:
+        condition: service_healthy
+      loki:
+        condition: service_healthy
+      # Asymmetric on purpose. Tempo and the collector cannot report healthy to Compose (no
+      # shell to probe with), but waiting on them is not needed either: Grafana resolves a
+      # datasource lazily, on the first query, and the collector's exporters have retry queues
+      # that hold telemetry while a backend is still coming up. Nothing is lost by starting
+      # Grafana early — the worst case is one failed panel refresh.
+      tempo:
+        condition: service_started
+      otel-collector:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--spider", "--tries=1", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+
+# Named volumes, not host bind mounts, for every data directory. Each of these paths is created
+# inside its image with a specific non-root owner, and a named volume inherits that ownership
+# the first time it is mounted. Bind-mounting a host directory instead would hand each process a
+# root-owned directory it has no permission to write and no business being able to chown.
+#
+# They are also the reason teardown is `docker compose down -v` when a clean slate is wanted:
+# without -v the volumes outlive the stack, which is usually what you want and occasionally
+# exactly what is confusing you.
+volumes:
+  prometheus-data:
+  loki-data:
+  tempo-data:
+  grafana-data:
