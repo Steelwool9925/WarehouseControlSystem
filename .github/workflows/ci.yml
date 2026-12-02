@@ -107,7 +107,7 @@ jobs:
 
       - name: API image metadata
         id: meta-api
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ steps.namespace.outputs.owner }}/warehouse-control-api
           tags: |
@@ -155,7 +155,7 @@ jobs:
 
       - name: Web image metadata
         id: meta-web
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ steps.namespace.outputs.owner }}/warehouse-control-web
           tags: |
