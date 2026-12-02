@@ -1,0 +1,34 @@
+{{- if .Values.ingress.enabled -}}
+# A single entry point for both halves is possible because nginx (the web container) already
+# proxies /api/ to the API service itself — see frontend/nginx.conf — so this ingress only ever
+# needs to route to the web service, never to the API service directly.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "warehouse-control.fullname" . }}
+  labels:
+    {{- include "warehouse-control.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if .Values.ingress.className }}
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- end }}
+  {{- with .Values.ingress.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.ingress.host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "warehouse-control.web.fullname" . }}
+                port:
+                  name: http
+{{- end }}

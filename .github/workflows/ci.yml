@@ -1,0 +1,248 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+# A new push on the same branch supersedes whatever this workflow was already doing with the
+# old one, so there is no point letting a stale run keep consuming runners.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Nothing in this workflow needs more than read access by default; the two jobs that need more
+# (packages: write to publish images) grant it to themselves alone.
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend (.NET)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore
+        working-directory: backend
+        run: dotnet restore WarehouseControl.slnx
+
+      - name: Build
+        working-directory: backend
+        run: dotnet build WarehouseControl.slnx --configuration Release --no-restore
+
+      - name: Test
+        working-directory: backend
+        run: dotnet test WarehouseControl.slnx --configuration Release --no-build --logger "trx"
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-results
+          path: backend/**/TestResults/**/*.trx
+          retention-days: 14
+
+  frontend:
+    name: Frontend (Vite)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install
+        working-directory: frontend
+        run: npm ci
+
+      - name: Lint
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Build
+        working-directory: frontend
+        run: npm run build
+
+  # One job builds both images rather than a matrix, because a matrix job's outputs collide
+  # when more than one leg needs to hand a distinct value (here, each image's digest) to the
+  # jobs that follow — the later leg to finish silently overwrites the earlier one's output.
+  images:
+    name: Images
+    needs: [backend, frontend]
+    # Forked pull requests never see repository secrets or GITHUB_TOKEN write scopes, so this
+    # job would fail at the GHCR login step for them. Skipping it there is a statement of fact,
+    # not a workaround: nothing past this point can run for a fork PR in this repository.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      api-digest: ${{ steps.push-api.outputs.digest }}
+      web-digest: ${{ steps.push-web.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # GHCR image paths must be lowercase; the GitHub org/user that owns this repo is not.
+      - name: Resolve lowercase image namespace
+        id: namespace
+        run: echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+
+      - name: API image metadata
+        id: meta-api
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ steps.namespace.outputs.owner }}/warehouse-control-api
+          tags: |
+            type=sha,format=short,prefix=sha-
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+
+      # Built and loaded locally first, with no push, so Trivy scans exactly the bytes that
+      # would ship before anything reaches the registry — a failed scan here costs a local
+      # build, not a public image.
+      - name: Build API image (local, for scanning)
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          file: backend/WarehouseControl.Api/Dockerfile
+          push: false
+          load: true
+          tags: local/warehouse-control-api:scan
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+
+      - name: Scan API image
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: local/warehouse-control-api:scan
+          severity: CRITICAL,HIGH
+          exit-code: '1'
+          ignore-unfixed: true
+
+      # Re-run with push: true. The layer cache from the scan build above makes this a
+      # re-tag, not a rebuild.
+      - name: Build and push API image
+        id: push-api
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          file: backend/WarehouseControl.Api/Dockerfile
+          push: true
+          tags: ${{ steps.meta-api.outputs.tags }}
+          labels: ${{ steps.meta-api.outputs.labels }}
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+
+      - name: Web image metadata
+        id: meta-web
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ steps.namespace.outputs.owner }}/warehouse-control-web
+          tags: |
+            type=sha,format=short,prefix=sha-
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+
+      - name: Build web image (local, for scanning)
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          file: frontend/Dockerfile
+          push: false
+          load: true
+          tags: local/warehouse-control-web:scan
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+
+      - name: Scan web image
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: local/warehouse-control-web:scan
+          severity: CRITICAL,HIGH
+          exit-code: '1'
+          ignore-unfixed: true
+
+      - name: Build and push web image
+        id: push-web
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          file: frontend/Dockerfile
+          push: true
+          tags: ${{ steps.meta-web.outputs.tags }}
+          labels: ${{ steps.meta-web.outputs.labels }}
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+
+  # Proves the Helm chart against the exact images this run just built, in an ephemeral kind
+  # cluster. A separate workflow file rather than a job here because job outputs don't cross
+  # workflow files via needs: — this calls infra.yml as a reusable workflow instead, handing it
+  # the two digests images just produced. No extra if: needed: GitHub Actions already skips a
+  # job that needs a skipped job, the same way deploy-gate already relies on below for images.
+  infra:
+    name: Infra (Helm)
+    needs: images
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/infra.yml
+    with:
+      api-digest: ${{ needs.images.outputs.api-digest }}
+      web-digest: ${{ needs.images.outputs.web-digest }}
+
+  # Translates "is a deploy secret configured" into a plain job output. Secrets are not
+  # available in `if:` conditionals (the secrets context isn't in scope there), so a job that
+  # wants to gate on one has to read it inside a step first.
+  deploy-gate:
+    name: Check deploy configuration
+    needs: images
+    runs-on: ubuntu-latest
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - id: check
+        run: |
+          if [ -n "${{ secrets.DEPLOY_KUBECONFIG }}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # Authored and valid, deliberately never exercised in this repository: there is no cluster to
+  # deploy to and no secret naming one. The chart and the images this job would deploy are
+  # proven for real in infra.yml's kind-based helm job instead. deploy-gate's output, not a
+  # secret expression, is what this job's `if:` reads.
+  deploy:
+    name: Deploy
+    needs: [images, deploy-gate]
+    if: needs.deploy-gate.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Deploy images to the configured cluster
+        run: |
+          echo "Deploying api@${{ needs.images.outputs.api-digest }}"
+          echo "Deploying web@${{ needs.images.outputs.web-digest }}"
+          echo "DEPLOY_KUBECONFIG is configured; this step is a placeholder for the real rollout command."

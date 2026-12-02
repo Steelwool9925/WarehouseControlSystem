@@ -1,0 +1,32 @@
+version: 2
+
+# Every pin in this repository (NuGet package versions, npm versions, the digest-pinned
+# Docker bases, the Actions used in the workflows) is pinned exactly on purpose — see the
+# comments in WarehouseControl.Api.csproj and both Dockerfiles. Dependabot is what keeps a
+# deliberate pin from quietly becoming a stale one; without it, pinning only buys reproducibility
+# today and debt tomorrow.
+updates:
+  - package-ecosystem: nuget
+    directory: /backend
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: docker
+    directory: /backend/WarehouseControl.Api
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: docker
+    directory: /frontend
+    schedule:
+      interval: weekly

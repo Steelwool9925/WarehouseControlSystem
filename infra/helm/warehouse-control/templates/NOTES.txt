@@ -1,0 +1,34 @@
+warehouse-control is installed.
+
+Reach it:
+{{- if .Values.ingress.enabled }}
+
+  Through the ingress, once DNS or /etc/hosts points {{ .Values.ingress.host }} at your
+  ingress controller:
+
+    http://{{ .Values.ingress.host }}/
+{{- else }}
+
+  No ingress is enabled (ingress.enabled is false). Port-forward instead:
+
+    kubectl port-forward --namespace {{ .Release.Namespace }} \
+      svc/{{ include "warehouse-control.web.fullname" . }} 8080:8080
+
+  then open http://localhost:8080/
+{{- end }}
+
+Verify the install actually works end to end:
+
+  helm test {{ .Release.Name }} --namespace {{ .Release.Namespace }}
+
+--------------------------------------------------------------------------------------------
+IMPORTANT — the API runs as exactly one replica, with strategy: Recreate, and has no
+HorizontalPodAutoscaler. This is deliberate, not an oversight: WarehouseState is an in-memory
+singleton that the simulation ticks forward every second. A second API pod would run its own
+independent simulation and the two would start disagreeing about the state of the warehouse
+the moment they diverge. Scaling the API is a backend change (shared or externalized state),
+not something this chart can safely do by raising a replica count.
+
+The web (UI) deployment has no such constraint — it is stateless — which is why it alone has
+templates/web-hpa.yaml. The asymmetry between the two halves of this chart is the point.
+--------------------------------------------------------------------------------------------

@@ -1,0 +1,99 @@
+# Default values for the warehouse-control chart. CI installs on top of these with
+# ci/kind-values.yaml; a real deployment would supply its own override file rather than edit
+# this one.
+
+# Overrides the release-derived name used to build resource names. Leave empty to let
+# _helpers.tpl derive one from the release name.
+nameOverride: ""
+fullnameOverride: ""
+
+api:
+  image:
+    # Pinned by digest once a CI run has one (see ci/kind-values.yaml and infra.yml). The tag
+    # here is only a fallback so `helm lint` and `helm template` have something valid to render
+    # against outside CI, where no digest exists yet.
+    repository: ghcr.io/steelwool9925/warehouse-control-api
+    tag: "latest"
+    digest: ""
+    pullPolicy: IfNotPresent
+
+  # Fixed at 1, not exposed as a replicaCount value: WarehouseState is an in-memory singleton
+  # that the simulation ticks forward, so a second pod would run its own independent simulation
+  # and serve answers that disagree with the first. There is deliberately no field here to raise
+  # this — see templates/api-deployment.yaml and templates/NOTES.txt for where that constraint
+  # is stated to anyone reading the chart or the running cluster.
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+  probes:
+    liveness:
+      initialDelaySeconds: 5
+      periodSeconds: 10
+      timeoutSeconds: 3
+      failureThreshold: 3
+    readiness:
+      # The simulation ticks every second and readiness needs a fresh tick, so this polls
+      # faster than the liveness probe and tolerates a few misses during a cold start.
+      initialDelaySeconds: 5
+      periodSeconds: 5
+      timeoutSeconds: 3
+      failureThreshold: 6
+
+web:
+  image:
+    repository: ghcr.io/steelwool9925/warehouse-control-web
+    tag: "latest"
+    digest: ""
+    pullPolicy: IfNotPresent
+
+  # Stateless — nginx plus a runtime-generated config.js — so this is a normal horizontally
+  # scaled deployment, unlike the API.
+  replicaCount: 2
+
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
+
+  probes:
+    liveness:
+      initialDelaySeconds: 5
+      periodSeconds: 10
+      timeoutSeconds: 3
+      failureThreshold: 3
+    readiness:
+      initialDelaySeconds: 3
+      periodSeconds: 5
+      timeoutSeconds: 3
+      failureThreshold: 3
+
+  # Present on the frontend and deliberately absent on the API (see api section above) — the
+  # asymmetry is the point, not an oversight. See templates/web-hpa.yaml and NOTES.txt.
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 70
+
+  # Same-origin by default, matching compose.yaml: the browser only ever talks to the UI's own
+  # origin, and nginx proxies /api/ to the API service in-cluster. See templates/web-configmap.yaml.
+  apiBaseUrl: ""
+
+ingress:
+  # Off by default; a cluster without an ingress controller installed would otherwise get a
+  # resource that can never resolve. CI leaves this off too — the smoke test reaches both
+  # services directly over the cluster network.
+  enabled: false
+  className: ""
+  host: warehouse-control.local
+  annotations: {}
+  tls: []

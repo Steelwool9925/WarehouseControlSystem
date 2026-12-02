@@ -1,16 +1,19 @@
-# plan-feature pipeline artifacts (see .claude/skills/_shared/pipeline-contract.md)
-.claude/maps/
-.claude/plans/
-.claude/reports/
+# local working notes and scratch (not part of the repository)
+.claude/
+changes.md
 
-# .NET build output (added early — the first backend plan already produces these)
+# .NET build output
 backend/**/bin/
 backend/**/obj/
 backend/**/TestResults/
 
-# append-only dev changelog (cleanup-crew) — local record, not part of the commit
-changes.md
-
-# frontend build output/deps (added early — the first frontend plan already produces these)
+# frontend build output and dependencies
 frontend/node_modules/
 frontend/dist/
+
+# Terraform local state and provider binaries
+infra/terraform/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example

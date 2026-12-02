@@ -1,7 +1,6 @@
 # Changelog
 
-What each pull request changed, in merge order. Each PR corresponds to one item on
-`roadmap.md`'s feature checklist.
+What each pull request changed, in merge order.
 
 ## [PR #1 — Add domain models for Warehouse Control System backend](https://github.com/Steelwool9925/WarehouseControlSystem/pull/1)
 
@@ -122,3 +121,47 @@ above as one continuous session rather than per-PR spot checks. New coverage: a 
 correctly under concurrent load, and that inventory only decrements on actual task completion
 (verified against task timestamps), not on assignment. No defects found; the two bugs from PR #7
 were reconfirmed fixed.
+
+## [PR #8 — Add a platform-engineering layer: containers, CI/CD, Helm, Terraform, docs](https://github.com/Steelwool9925/WarehouseControlSystem/pull/8)
+
+Wraps the already feature-complete app from PRs #1–#7 in a platform layer, milestone by
+milestone.
+
+**Added**
+- Runtime configuration (`frontend/src/config.js` / `public/config.js`, `Cors__AllowedOrigins__0`)
+  and liveness/readiness health probes
+- Dockerfiles for both halves, with the frontend's base URL resolved at container-start rather
+  than baked into the image
+- OpenTelemetry instrumentation (traces, metrics, logs) across the API
+- A one-command local observability stack (`compose.yaml`): OTel collector, Prometheus, Loki,
+  Tempo, Grafana with both dashboards and all three datasources pre-provisioned
+- `.github/workflows/ci.yml`: parallel backend/frontend builds, a Trivy-scanned GHCR push with
+  SBOM and digest outputs, and a `deploy` job gated on an absent deploy secret (authored and
+  valid, deliberately never exercised in this repo)
+- A Helm chart (`infra/helm/warehouse-control/`) installed for real against a `kind` cluster by
+  `infra.yml` on every push — not just linted — with the API pinned to a single replica
+  (`WarehouseState` is an in-memory singleton; a second pod would run its own independent
+  simulation) and the UI alone carrying a `HorizontalPodAutoscaler`
+- Terraform for the Azure substrate (AKS, ACR, Log Analytics) the chart would run on in
+  production — statically validated (`fmt`, `init`, `validate`, `tfsec`, `checkov`) on every push,
+  never applied
+- `docs/operations.md`, `infra/README.md`, and a rewritten `README.md` Platform section
+
+**Fixed during review**
+- Two CVEs fixed by upgrading Alpine packages in the web image
+- `trivy-action` pinned to a real tag after a first pin named a deleted default version and a
+  second used the wrong tag format
+- `kind`'s CI install switched from an in-place `chmod` to `/tmp` + `sudo mv`, and digest-pulled
+  images are now tagged locally before `kind load` — both were real install/load failures, not
+  style issues
+- The AKS cluster hardened against real tfsec/checkov findings: Azure AD + Azure RBAC
+  authorization with the static local admin disabled, Azure CNI with network policy, an API
+  server IP allow-list, the Azure Policy add-on, automatic patch upgrades, Log Analytics
+  diagnostics, and an ACR pull via role assignment instead of a shared admin credential
+- `tfsec` authenticated and decoupled from `checkov` in the `terraform` CI job after the two
+  scanners' combined step was masking failures from each other
+- The authorized-IP-ranges tfsec check skipped with a documented reason (this cluster is never
+  applied against a real network), and that skip comment moved to the resource it actually
+  applies to
+
+**Tests:** 77/77 backend tests passing.

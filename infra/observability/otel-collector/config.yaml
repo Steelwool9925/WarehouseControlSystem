@@ -1,0 +1,121 @@
+# OpenTelemetry Collector — the one place telemetry fans out.
+#
+# The application exports all three signals to exactly one endpoint and knows nothing about
+# Prometheus, Loki or Tempo. That is the whole point of putting a collector in the path: the
+# storage backends become a deployment decision rather than an application dependency, and
+# swapping any one of them for a managed service is a change to this file alone.
+#
+# This is assembled by hand rather than taken from a bundled all-in-one image, because the
+# wiring below — receiver, processors, three exporters, three pipelines — is the part worth
+# being able to read.
+
+receivers:
+  otlp:
+    protocols:
+      # Both transports are accepted. The .NET SDK here is configured for http/protobuf, but a
+      # sidecar, a load generator or a future service may well speak gRPC, and refusing it would
+      # be an arbitrary restriction.
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  # First in every pipeline, which is required: it can only shed load it sees before the rest of
+  # the chain has buffered it. Without this a traffic spike turns the collector into the thing
+  # that falls over, and a telemetry pipeline that dies under load is worse than none, because
+  # it takes the evidence with it.
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 75
+    spike_limit_percentage: 20
+
+  # Batching is what makes the export cost per span negligible. 5s is chosen against this
+  # stack's purpose: a reviewer placing an order wants to see it in Grafana while they are still
+  # looking, so latency matters more here than the efficiency of a larger batch would.
+  batch:
+    timeout: 5s
+    send_batch_size: 512
+    send_batch_max_size: 1024
+
+exporters:
+  # Metrics are pulled, not pushed: the collector re-exposes everything it received in
+  # Prometheus format and Prometheus scrapes it. OpenMetrics is enabled because that is the
+  # encoding exemplars travel in — without it the trace ids attached to histogram buckets are
+  # dropped at the last hop and the "jump from a slow bucket to its trace" path silently dies.
+  prometheus:
+    endpoint: 0.0.0.0:8889
+    enable_open_metrics: true
+    # Resource attributes stay on the `target_info` series instead of being copied onto every
+    # metric. Copying them would multiply the label set on every series in the stack for
+    # information that is already one join away.
+    resource_to_telemetry_conversion:
+      enabled: false
+
+  # Loki 3 ingests OTLP natively at /otlp, so logs need no promtail, no scrape config and no
+  # regex parsing. Resource attributes become labels and the rest — including the trace and span
+  # ids — becomes structured metadata, which is what the Grafana datasource links on.
+  otlp_http/loki:
+    endpoint: http://loki:3100/otlp
+    retry_on_failure:
+      enabled: true
+      initial_interval: 1s
+      max_interval: 30s
+    sending_queue:
+      enabled: true
+      queue_size: 1000
+
+  otlp_grpc/tempo:
+    endpoint: tempo:4317
+    # Plaintext inside the compose network. Called out explicitly rather than left to a default,
+    # because this is precisely the line that has to change when the collector and the backend
+    # stop sharing a host boundary.
+    tls:
+      insecure: true
+    retry_on_failure:
+      enabled: true
+      initial_interval: 1s
+      max_interval: 30s
+    sending_queue:
+      enabled: true
+      queue_size: 1000
+
+extensions:
+  # Liveness for the collector itself, on 13133. The collector image is distroless — no shell,
+  # no HTTP client — so Compose cannot run a command healthcheck against it. This endpoint is
+  # how anything that *can* reach it (a probe in Kubernetes, an operator with a browser) asks.
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+service:
+  extensions: [health_check]
+
+  telemetry:
+    logs:
+      level: info
+    metrics:
+      # The collector's own metrics, scraped by Prometheus alongside the application's. A
+      # pipeline that is quietly dropping data looks identical to an idle application unless
+      # these are visible.
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888
+
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlp_grpc/tempo]
+
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [prometheus]
+
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlp_http/loki]

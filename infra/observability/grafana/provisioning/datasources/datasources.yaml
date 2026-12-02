@@ -1,0 +1,79 @@
+# Grafana datasources as committed code.
+#
+# Nothing here is clicked into a UI. Provisioning means the stack comes up with all three
+# backends already connected and already correlated, so what a reviewer sees on a fresh
+# `docker compose up` is what is in the repository — and a datasource someone edited by hand in
+# a browser cannot drift away from it.
+#
+# The `uid`s are fixed rather than generated, because the dashboards and the cross-datasource
+# links below refer to each other by uid. A generated uid would make both unstable.
+
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      httpMethod: POST
+      # Matches Prometheus's scrape_interval, so `$__rate_interval` resolves to something
+      # sensible instead of Grafana guessing from the panel width.
+      timeInterval: 5s
+      # Metrics to traces. A trace id rides along on the histogram bucket a slow request landed
+      # in, and this is what turns that id into a clickable link: one hop from "p95 is bad" to
+      # the individual request that made it bad.
+      exemplarTraceIdDestinations:
+        - name: trace_id
+          datasourceUid: tempo
+          urlDisplayLabel: View trace
+
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    editable: false
+    jsonData:
+      # Logs to traces. Loki's OTLP ingestion puts the trace id in structured metadata rather
+      # than in the log line, so the matcher is on the field name, not a regex over the text.
+      # Matching text would mean asking every log line to repeat its own trace id.
+      derivedFields:
+        - name: TraceID
+          matcherType: label
+          matcherRegex: trace_id
+          url: '$${__value.raw}'
+          datasourceUid: tempo
+          urlDisplayLabel: View trace
+
+  - name: Tempo
+    uid: tempo
+    type: tempo
+    access: proxy
+    url: http://tempo:3200
+    editable: false
+    jsonData:
+      # Traces to logs — the third edge, and the one that completes the loop. From a span,
+      # Grafana queries Loki for the same service over a window around the span and filters to
+      # that trace id, so "what did this request log?" is a click rather than a search.
+      tracesToLogsV2:
+        datasourceUid: loki
+        spanStartTimeShift: '-5m'
+        spanEndTimeShift: '5m'
+        filterByTraceID: true
+        filterBySpanID: false
+        # Loki's OTLP mapping flattens resource attribute dots to underscores, so the span's
+        # `service.name` is matched against the stream label `service_name`.
+        tags:
+          - key: service.name
+            value: service_name
+      search:
+        hide: false
+      nodeGraph:
+        # Needs span metrics, which Tempo's metrics-generator would have to produce. It is off
+        # by decision (see tempo.yaml), so this stays off rather than rendering an empty graph
+        # that reads as a broken install.
+        enabled: false

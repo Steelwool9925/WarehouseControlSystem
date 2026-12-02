@@ -1,0 +1,20 @@
+# Copy to terraform.tfvars (gitignored) and fill in real values before ever running
+# `terraform plan`/`apply` against an actual subscription. Every value here is a placeholder.
+
+subscription_id = "00000000-0000-0000-0000-000000000000"
+project_name    = "warehouse-control"
+environment     = "dev"
+location        = "eastus2"
+
+aks_node_count                       = 2
+aks_node_vm_size                     = "Standard_D2s_v5"
+aks_kubernetes_version                = null
+aks_api_server_authorized_ip_ranges = ["10.0.0.0/8"]
+
+log_retention_days = 30
+acr_sku            = "Standard"
+
+tags = {
+  project = "warehouse-control"
+  managed = "terraform"
+}

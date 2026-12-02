@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "warehouse-control.api.fullname" . }}
+  labels:
+    {{- include "warehouse-control.api.labels" . | nindent 4 }}
+spec:
+  # ClusterIP: the API is reached in-cluster, either by nginx's reverse proxy (see
+  # web-configmap.yaml) or by the smoke test — never directly from outside the cluster.
+  type: ClusterIP
+  selector:
+    {{- include "warehouse-control.api.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP

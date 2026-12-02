@@ -1,0 +1,74 @@
+# The chart-level assertion that the install actually works, not just that Kubernetes accepted
+# the manifests. `helm test` runs this pod after `helm install --wait` and fails the release if
+# it exits non-zero — this IS the test for M6, there is no separate xUnit/integration suite for
+# "did the chart stand up a serving cluster."
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "warehouse-control.fullname" . }}-api-smoke-test
+  labels:
+    {{- include "warehouse-control.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: test
+    # Keep the pod around on failure so `kubectl logs` can be read; clean it up automatically
+    # the moment it does succeed.
+    helm.sh/hook-delete-policy: hook-succeeded
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 100
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: api-smoke-test
+      # Not digest-pinned like the application images: this never ships, it only runs inside
+      # CI's ephemeral kind cluster for the few seconds `helm test` takes.
+      image: curlimages/curl:8.11.1
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+      env:
+        - name: API_URL
+          value: http://{{ include "warehouse-control.api.fullname" . }}:8080
+      command:
+        - sh
+        - -c
+        - |
+          set -eu
+
+          echo "Polling ${API_URL}/readyz ..."
+          ready=""
+          for attempt in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "${API_URL}/readyz" || echo "000")
+            if [ "$code" = "200" ]; then
+              ready="yes"
+              break
+            fi
+            echo "  attempt ${attempt}: readyz returned ${code}, retrying..."
+            sleep 2
+          done
+          if [ -z "$ready" ]; then
+            echo "FAIL: ${API_URL}/readyz never returned 200"
+            exit 1
+          fi
+          echo "PASS: /readyz is 200"
+
+          echo "Fetching ${API_URL}/api/kpis ..."
+          body=$(curl -sf "${API_URL}/api/kpis")
+          echo "  body: ${body}"
+
+          # Confirms the response is the KPI shape (KpiCalculator.Compute's camelCase JSON
+          # fields), not merely that something answered on the route.
+          for field in activeRobots idleRobots chargingRobots pendingOrders inProgressOrders fulfilledOrders; do
+            case "$body" in
+              *"\"${field}\""*) ;;
+              *)
+                echo "FAIL: /api/kpis response is missing expected field '${field}'"
+                exit 1
+                ;;
+            esac
+          done
+          echo "PASS: /api/kpis has the expected KPI shape"

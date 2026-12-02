@@ -1,0 +1,37 @@
+# Prometheus — metric storage for the local stack.
+#
+# Prometheus does not talk to the application. It scrapes the collector, which re-exposes
+# whatever the application pushed over OTLP. One consequence worth knowing when reading a graph:
+# a metric's age here is the OTLP export interval plus this scrape interval, not the instant the
+# application recorded it.
+
+global:
+  # 5s, against a simulation that ticks every second. Slower than the tick on purpose — this is
+  # a sampled view of a continuous process, and a scrape interval shorter than the exporter's
+  # push interval only produces repeated values.
+  scrape_interval: 5s
+  scrape_timeout: 4s
+  evaluation_interval: 15s
+  external_labels:
+    stack: warehouse-control-local
+
+scrape_configs:
+  # The application's telemetry, by way of the collector's Prometheus exporter.
+  - job_name: warehouse-control
+    static_configs:
+      - targets: ['otel-collector:8889']
+    # Exemplars only survive the scrape in the OpenMetrics encoding, which the collector's
+    # exporter is configured to emit. This is the half of the handshake that lives here.
+    honor_labels: true
+
+  # The collector's own health: received vs exported spans, queue depth, refused data. A
+  # pipeline dropping telemetry is invisible from the application side, so it is measured here.
+  - job_name: otel-collector
+    static_configs:
+      - targets: ['otel-collector:8888']
+
+  # Prometheus scraping itself. Cheap, and it is the first thing to check when every other
+  # target looks empty.
+  - job_name: prometheus
+    static_configs:
+      - targets: ['localhost:9090']

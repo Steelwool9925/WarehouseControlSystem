@@ -1,0 +1,22 @@
+# Dashboard provider — loads the JSON in infra/observability/grafana/dashboards/ at start.
+#
+# Dashboards are files in the repository, reviewed like any other change. The alternative, a
+# Grafana that remembers dashboards in its own database, means the only copy of a dashboard
+# lives in a volume nobody backs up and nobody reviews.
+
+apiVersion: 1
+
+providers:
+  - name: warehouse-control
+    orgId: 1
+    folder: Warehouse Control
+    type: file
+    # Both false on purpose: the files are the source of truth. A dashboard edited in the
+    # browser would be overwritten on the next reload, so Grafana is told not to offer the edit
+    # in the first place rather than letting someone lose work to a restart.
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards
+      foldersFromFilesStructure: false

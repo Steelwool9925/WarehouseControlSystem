@@ -1,0 +1,19 @@
+# node_modules is reinstalled from the lockfile inside the image. Copying the host's copy in
+# would be slow, would overwrite that install, and would carry host-platform native binaries
+# into a Linux image.
+node_modules/
+
+# dist is produced by the build stage. A stale local copy must never reach the image.
+dist/
+
+.git/
+.gitignore
+Dockerfile*
+.dockerignore
+*.md
+
+.vscode/
+.idea/
+.env
+.env.*
+npm-debug.log*

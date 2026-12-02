@@ -1,0 +1,15 @@
+# A single node is enough to prove the chart installs and serves traffic; this isn't standing
+# in for a production topology. The port mappings are here so an ingress controller could be
+# added later without reshaping the cluster — "ingress-ready", not "has an ingress".
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: warehouse-control
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - containerPort: 80
+        hostPort: 8081
+        protocol: TCP
+      - containerPort: 443
+        hostPort: 8443
+        protocol: TCP

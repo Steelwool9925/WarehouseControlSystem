@@ -1,4 +1,5 @@
 using WarehouseControl.Api.Domain;
+using WarehouseControl.Api.Observability;
 using WarehouseControl.Api.State;
 
 namespace WarehouseControl.Api.Services;
@@ -7,7 +8,12 @@ namespace WarehouseControl.Api.Services;
 /// Drives the whole simulation: dispatches pending work and advances every in-flight robot one
 /// grid cell, once per second.
 /// </summary>
-public sealed class FleetSimulationService(WarehouseState state, DispatchService dispatchService)
+public sealed class FleetSimulationService(
+    WarehouseState state,
+    DispatchService dispatchService,
+    SimulationHeartbeat heartbeat,
+    WarehouseMetrics metrics,
+    ILogger<FleetSimulationService> logger)
     : BackgroundService
 {
     private const double BatteryDrainPerTick = 2;
@@ -47,6 +53,16 @@ public sealed class FleetSimulationService(WarehouseState state, DispatchService
         }
 
         FulfillCompletedOrders();
+
+        // Counted alongside the heartbeat rather than instead of it: the heartbeat answers
+        // "is this instance ready" for an orchestrator, while the counter's *rate* is what a
+        // dashboard watches — a tick rate that sags below one per second means the simulation is
+        // falling behind even though every probe still passes.
+        metrics.RecordTick();
+
+        // Stamped last, so the heartbeat only advances on a tick that ran to completion. A tick
+        // that threw leaves the previous timestamp in place and readiness goes stale on schedule.
+        heartbeat.Stamp();
     }
 
     private void StepTowardTask(Robot robot)
@@ -69,6 +85,20 @@ public sealed class FleetSimulationService(WarehouseState state, DispatchService
 
         task.Status = PickTaskStatus.Completed;
         task.CompletedAt = DateTimeOffset.UtcNow;
+
+        // Measured from assignment, not from creation: a task that waited for a free robot
+        // shouldn't make the fleet look slow. This is the same interval the average-pick-time
+        // KPI reports, so the histogram and the dashboard number can never disagree.
+        if (task.AssignedAt is { } assignedAt)
+        {
+            metrics.RecordPickDuration(task.CompletedAt.Value - assignedAt);
+        }
+
+        logger.LogInformation(
+            "Robot {Robot} completed pick task {TaskId} for {Sku}",
+            robot.Name,
+            task.Id,
+            task.Sku);
 
         if (state.Inventory.TryGetValue(task.Sku, out var inventoryLocation))
         {
@@ -140,6 +170,11 @@ public sealed class FleetSimulationService(WarehouseState state, DispatchService
             {
                 order.Status = OrderStatus.Fulfilled;
                 order.FulfilledAt = DateTimeOffset.UtcNow;
+
+                logger.LogInformation(
+                    "Order {OrderId} fulfilled {ElapsedSeconds:F0}s after it was placed",
+                    order.Id,
+                    (order.FulfilledAt.Value - order.CreatedAt).TotalSeconds);
             }
         }
     }

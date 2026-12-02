@@ -1,0 +1,29 @@
+# Overrides infra.yml's `helm` job installs with on top of ../values.yaml. Checked in as a
+# static baseline — the one thing that can't live here is the image *digests*, since those only
+# exist once a given CI run has actually built and pushed the images; infra.yml supplies those
+# at install time with --set api.image.digest=... / web.image.digest=...
+#
+# `helm lint` picks this file up automatically because it lives under ci/.
+
+api:
+  image:
+    # infra.yml pulls the exact digest-pinned images once and loads them straight into the
+    # kind node's containerd (`kind load docker-image`). Never stops kubelet from re-pulling
+    # from GHCR, which would be a slower, redundant path to the same bytes and would make the
+    # smoke test depend on in-cluster registry auth for no reason.
+    pullPolicy: Never
+
+web:
+  image:
+    pullPolicy: Never
+  # One pod is enough to prove the chart installs and the HPA exists correctly; two is the
+  # production default in ../values.yaml, but this ephemeral single-node cluster doesn't need
+  # it for a few minutes of smoke testing.
+  autoscaling:
+    minReplicas: 1
+    maxReplicas: 2
+
+ingress:
+  # No ingress controller is installed in the kind cluster, so this stays off; the smoke test
+  # reaches both services directly over the cluster network instead.
+  enabled: false
