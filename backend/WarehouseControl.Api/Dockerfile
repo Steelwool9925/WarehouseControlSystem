@@ -45,7 +45,7 @@ RUN --mount=type=cache,target=/root/.nuget/packages,sharing=locked \
 # the full runtime image, and nothing for code execution to escalate with. The cost is that
 # there is no `curl` for a health check, which is why the application probes itself — see
 # Diagnostics/HealthProbeCommand.cs.
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled@sha256:bcdfe6b8e923ad3d05f01dfa805ab97c99d742823ce030856002a6db38122712 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled@sha256:9ff147edbb811d8943cef69d05ede5b54f1420e90e3485e2a09150b7ebc0a832 AS runtime
 
 LABEL org.opencontainers.image.title="warehouse-control-api" \
       org.opencontainers.image.description="Warehouse control simulation API" \
