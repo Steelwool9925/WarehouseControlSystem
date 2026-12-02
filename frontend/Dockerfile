@@ -34,7 +34,7 @@ RUN npm run build
 # nginx-unprivileged rather than nginx: it runs as UID 101 and listens on 8080 out of the box,
 # so there is no root master process and no privileged port. The stock nginx image starts as
 # root to bind port 80 and only then drops privileges for its workers.
-FROM nginxinc/nginx-unprivileged:1.29-alpine@sha256:0c79d56aee561a1d81c63f00eee5fb5fe29279560cdc55e91425133104c7fbe6 AS runtime
+FROM nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e AS runtime
 
 LABEL org.opencontainers.image.title="warehouse-control-web" \
       org.opencontainers.image.description="Warehouse control room UI" \
