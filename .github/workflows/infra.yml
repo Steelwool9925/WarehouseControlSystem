@@ -40,7 +40,7 @@ jobs:
       run:
         working-directory: infra/terraform
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Same official-vendor-download approach as kind/helm above, pinned to the version
       # verified locally against this exact configuration.
@@ -83,7 +83,7 @@ jobs:
       contents: read
       packages: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Installed via each vendor's own stable download URL rather than a third-party
       # setup-helm/kind-action GitHub Action — avoids repeating the wrong-tag-format guessing
