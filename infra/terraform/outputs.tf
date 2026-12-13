@@ -4,7 +4,7 @@ output "resource_group_name" {
 }
 
 output "acr_login_server" {
-  description = "Registry hostname CI would push images to and AKS pulls them from."
+  description = "Registry hostname images would be pushed to and AKS pulls them from."
   value       = azurerm_container_registry.main.login_server
 }
 

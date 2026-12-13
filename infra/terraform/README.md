@@ -15,11 +15,11 @@ for. Grep `main.tf` for `checkov:skip` to see all of them and why.
 
 ## This has never been applied in this repository
 
-No CI job, workflow, or session has ever run `terraform apply` against a real Azure
+No job, workflow, or session has ever run `terraform apply` against a real Azure
 subscription. There is no subscription id, service principal, or state file committed anywhere
 in this repo, and none is needed to read, lint, or statically validate this code.
 
-What **is** proven, on every push, by the `terraform` job in `../../.github/workflows/infra.yml`:
+Nothing runs these automatically. Run by hand, these checks prove what they can without an Azure account:
 
 - `terraform fmt -check -recursive` — formatting is canonical.
 - `terraform init -backend=false` — the module initializes and the provider resolves.

@@ -143,11 +143,10 @@ Frontend: no automated test suite yet (a deliberate, documented scope decision �
 
 ## Platform
 
-The app above is wrapped in a platform layer: containers, a CI/CD pipeline that builds, tests,
-scans and publishes images to GHCR, a Helm chart that really installs against those images in an
-ephemeral `kind` cluster on every push, and Terraform for the Azure substrate the chart would run
-on in production (written and statically validated — never applied, since this repo has no
-subscription to apply it against).
+The app above is wrapped in a platform layer: containers, a Helm chart that can be installed
+against those images in a local `kind` cluster, and Terraform for the Azure substrate the chart
+would run on in production (written, never applied, since this repo has no subscription to apply
+it against). There is no CI/CD automation in this repository.
 
 See `docs/operations.md` for the runbook (bringing the stack up, every port, verifying each
 telemetry signal end to end) and `infra/README.md` for a tour of `infra/observability/`,
@@ -172,11 +171,8 @@ infra/
   observability/                # otel-collector, Prometheus, Loki, Tempo, Grafana configs
   helm/warehouse-control/       # the Kubernetes chart
   terraform/                     # the Azure substrate (never applied here — see its README)
-  kind/                          # the ephemeral cluster CI installs the chart into
+  kind/                          # a single-node local cluster definition for trying the chart
   README.md                      # orientation across the four directories above
-.github/workflows/
-  ci.yml                         # build, test, lint, image build + scan + publish, deploy gate
-  infra.yml                      # terraform validate + scan; helm install + smoke test on kind
 compose.yaml                     # docker compose up — the whole stack, locally
 docs/design/                     # design spec
 docs/operations.md               # runbook

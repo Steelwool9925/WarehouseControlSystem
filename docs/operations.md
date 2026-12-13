@@ -57,14 +57,11 @@ Helm chart can safely do by raising a replica count. This is stated to anyone re
 `NOTES.txt` (shown on every `helm install`/`helm upgrade`). The web (UI) half of the chart has no
 such constraint and is the only one with a `HorizontalPodAutoscaler`.
 
-## The deploy job is deliberately gated off
+## There is no CI/CD
 
-`.github/workflows/ci.yml` has a `deploy` job that is authored and valid but gated on a
-`DEPLOY_KUBECONFIG` repository secret that is deliberately never set here — there is no cluster
-for this portfolio repo to deploy to. The gate is a plain job output (`deploy-gate`), since
-secrets aren't readable directly in an `if:` conditional. This is a decision, not a gap: the chart
-and the images this job would deploy are proven for real elsewhere, in `infra.yml`'s `kind`-based
-Helm install that runs on every push.
+This repository has no GitHub Actions workflows and no automated deploy: there is no cluster for
+this portfolio repo to deploy to. The Helm chart can be tried by hand against a local `kind`
+cluster (`infra/kind/cluster.yaml`, `infra/helm/warehouse-control/ci/kind-values.yaml`).
 
 ## Known limits
 
@@ -74,5 +71,5 @@ Helm install that runs on every push.
   database.
 - The frontend has no automated test suite yet — a deliberate, documented scope decision (see
   `CHANGELOG.md`); it's covered by manual and browser-automated UAT passes instead.
-- Terraform (`infra/terraform/`) is written and statically validated in CI but never applied —
-  see `infra/terraform/README.md` for what that means and what proves it.
+- Terraform (`infra/terraform/`) is written but never applied — see `infra/terraform/README.md`
+  for what that means.
