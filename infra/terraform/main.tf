@@ -40,7 +40,7 @@ resource "azurerm_container_registry" "main" {
   #checkov:skip=CKV_AZURE_167:Untagged-manifest retention policies require Premium sku; out of scope for this demo registry.
   #checkov:skip=CKV_AZURE_233:Zone redundancy requires Premium sku and a zone-supporting region; not justified for a demo registry.
   #checkov:skip=CKV_AZURE_165:Geo-replication requires Premium sku and a second region; this project deploys to a single region.
-  #checkov:skip=CKV_AZURE_139:Disabling public networking requires Premium sku plus a private endpoint and the VNet peering to reach it from CI/AKS; out of scope here.
+  #checkov:skip=CKV_AZURE_139:Disabling public networking requires Premium sku plus a private endpoint and the VNet peering to reach it from a build agent or AKS; out of scope here.
   #checkov:skip=CKV_AZURE_164:Trusted/signed images require Premium sku and an image-signing pipeline this project doesn't have.
 }
 

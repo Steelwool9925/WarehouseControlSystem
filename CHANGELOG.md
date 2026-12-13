@@ -165,3 +165,17 @@ milestone.
   applies to
 
 **Tests:** 77/77 backend tests passing.
+
+## [PR #29 — Remove GitHub Actions workflows and CI claims from docs](https://github.com/Steelwool9925/WarehouseControlSystem/pull/29)
+
+Takes back the CI/CD that PR #8 added: nothing in this repo runs automatically on push any more.
+
+**Removed**
+- `.github/workflows/ci.yml` and `infra.yml`, and the `github-actions` ecosystem from
+  `.github/dependabot.yml` (nuget, npm and docker updates stay)
+- README, `docs/operations.md`, `infra/README.md`, the Helm and Terraform READMEs and chart/Terraform
+  comments no longer claim CI builds, scans, deploys or validates anything
+
+**Kept**
+- `infra/kind/cluster.yaml` and `ci/kind-values.yaml`, for installing the chart into a local `kind`
+  cluster by hand; `docs/operations.md` now states there is no CI/CD

@@ -24,7 +24,7 @@ spec:
   containers:
     - name: api-smoke-test
       # Not digest-pinned like the application images: this never ships, it only runs inside
-      # CI's ephemeral kind cluster for the few seconds `helm test` takes.
+      # a throwaway local cluster (e.g. kind) for the few seconds `helm test` takes.
       image: curlimages/curl:8.11.1
       securityContext:
         allowPrivilegeEscalation: false

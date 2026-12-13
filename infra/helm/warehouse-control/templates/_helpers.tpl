@@ -83,7 +83,7 @@ app.kubernetes.io/component: web
 
 {{/*
 Renders an image reference from a {repository, tag, digest} value block, preferring the digest
-once CI has one so the running pod is pinned to the exact bytes that were scanned and pushed.
+once one exists so the running pod is pinned to the exact bytes that were built and pushed.
 */}}
 {{- define "warehouse-control.image" -}}
 {{- if .digest -}}

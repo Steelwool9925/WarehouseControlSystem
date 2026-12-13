@@ -1,4 +1,4 @@
-# Every variable below has a default so `terraform validate` runs in CI with no -var flags and
+# Every variable below has a default so `terraform validate` runs with no -var flags and
 # no credentials of any kind. The defaults are placeholders, not real identifiers — see
 # terraform.tfvars.example and README.md for what a real apply would actually supply.
 
